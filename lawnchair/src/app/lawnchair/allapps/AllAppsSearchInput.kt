@@ -24,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,8 @@ import app.lawnchair.qsb.providers.PixelSearch
 import app.lawnchair.qsb.rememberAllAppsQsbState
 import app.lawnchair.search.LawnchairRecentSuggestionProvider
 import app.lawnchair.search.algorithms.LawnchairSearchAlgorithm
+import app.lawnchair.theme.blur.BlurTokens
+import app.lawnchair.theme.blur.GlassDrawable
 import app.lawnchair.theme.color.tokens.ColorTokens
 import app.lawnchair.ui.theme.LawnchairTheme
 import app.lawnchair.util.ProvideLifecycleState
@@ -200,6 +203,9 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                 val backgroundAlpha by animateIntAsState(
                     if (isFocused || !queryEmpty) 85 else 45,
                 )
+                val glassBackground = remember(context) {
+                    BlurTokens.SearchBarBackground.resolve(context) as? GlassDrawable
+                }
 
                 val strokeColor = remember(context, isFocused, queryEmpty) {
                     ColorUtils.setAlphaComponent(
@@ -213,7 +219,8 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                     context = context,
                     themed = themedQsb,
                     backgroundColor = backgroundColor,
-                    backgroundAlpha = backgroundAlpha,
+                    // With glass on, the glass background draws the tinted fill.
+                    backgroundAlpha = if (glassBackground != null) 0 else backgroundAlpha,
                     cornerRadius = 1f,
                     strokeColor = strokeColor,
                     strokeWidth = 1.5f,
@@ -262,6 +269,17 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                         }
                     },
                 )
+
+                if (glassBackground != null) {
+                    SideEffect {
+                        glassBackground.setColor(backgroundColor)
+                        glassBackground.cornerRadius = style.cornerRadiusPx
+                        // Fades out while typing, like the flat background did. The fade covers
+                        // the blur, grain and Liquid layers too; the text and icons stay.
+                        glassBackground.setFade(backgroundAlpha / 100f)
+                        qsbShell.background = glassBackground
+                    }
+                }
 
                 LawnchairTheme {
                     ProvideLifecycleState {
@@ -316,8 +334,14 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                 }
 
                 if (isDirectFocus) {
-                    if (input.text.toString().isEmpty()) {
-                        searchAlgorithm?.doZeroStateSearch(this)
+                    if (input.text.isNullOrEmpty()) {
+                        // Removing the apps list can transfer focus here mid-rebind.
+                        // Wait until its replacement is attached before search can clear results.
+                        input.post {
+                            if (input.isAttachedToWindow && input.hasFocus() && input.text.isNullOrEmpty()) {
+                                searchAlgorithm?.doZeroStateSearch(this)
+                            }
+                        }
                     }
                     setDirectFocus(false)
                     postShowKeyboard()
