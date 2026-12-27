@@ -35,6 +35,8 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
@@ -115,6 +117,7 @@ import java.util.stream.Stream;
 
 import app.lawnchair.preferences2.PreferenceCacheExtensionsKt;
 import static com.topjohnwu.superuser.internal.Utils.context;
+import app.lawnchair.allapps.DrawerButterflyOverlay;
 import app.lawnchair.allapps.LawnchairAlphabeticalAppsList;
 import app.lawnchair.font.FontManager;
 import app.lawnchair.preferences.PreferenceManager;
@@ -179,6 +182,14 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     private final int mPrivateSpaceBottomExtraSpace;
     private final Path mTmpPath = new Path();
     private final RectF mTmpRectF = new RectF();
+    private final Paint mDrawerBorderPaint =
+            new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Rect mBorderSrcRect = new Rect();
+    private final RectF mBorderDstRect = new RectF();
+    private final Path mBorderClipPath = new Path();
+    @Nullable
+    private Bitmap mDrawerBorderBitmap;
+    private final DrawerButterflyOverlay mButterflyOverlay = new DrawerButterflyOverlay(this);
     protected AllAppsPagedView mViewPager;
     protected FloatingHeaderView mHeader;
     protected final List<AllAppsRow> mAdditionalHeaderRows = new ArrayList<>();
@@ -401,8 +412,25 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
     }
 
     @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            mButterflyOverlay.reset();
+        } else {
+            mButterflyOverlay.onVisibilityOrAttachmentChanged(false);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        mButterflyOverlay.onWindowFocusChanged(hasWindowFocus);
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        mButterflyOverlay.onVisibilityOrAttachmentChanged(false);
         mActivityContext.removeOnDeviceProfileChangeListener(this);
         if (mCrossWindowBlurListener != null) {
             java.util.function.Consumer<Boolean> listener = mCrossWindowBlurListener;
@@ -1434,6 +1462,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
+        drawDrawerBorderOverlay(canvas);
         super.dispatchDraw(canvas);
 
         if (mNavBarScrimHeight > 0) {
@@ -1442,6 +1471,109 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
             canvas.drawRect(left, top, getWidth() / getScaleX(),
                     top + mNavBarScrimHeight / getScaleY(), mNavBarScrimPaint);
         }
+
+        final boolean hasBottomSheet =
+                mBottomSheetBackground != null && mBottomSheetBackground.getVisibility() == VISIBLE;
+        final float bLeft = hasBottomSheet ? mBottomSheetBackground.getLeft() : 0f;
+        final float bTop = hasBottomSheet ? mBottomSheetBackground.getTop() : 0f;
+        final float bRight = hasBottomSheet ? mBottomSheetBackground.getRight() : getWidth();
+        final float bBottom = hasBottomSheet ? mBottomSheetBackground.getBottom() : getHeight();
+        mButterflyOverlay.draw(canvas, bLeft, bTop, bRight, bBottom, getActiveRecyclerView());
+    }
+
+    public void rendezvousButterfliesOnView(View targetView, Runnable onComplete) {
+        mButterflyOverlay.rendezvousOnView(targetView, onComplete);
+    }
+
+    private void drawDrawerBorderOverlay(Canvas canvas) {
+        if (mDrawerBorderBitmap == null) {
+            mDrawerBorderBitmap = BitmapFactory.decodeResource(
+                    getResources(), R.drawable.pastel_drawer_border);
+        }
+        if (mDrawerBorderBitmap == null || mDrawerBorderBitmap.isRecycled()) {
+            return;
+        }
+
+        final boolean hasBottomSheet =
+                mBottomSheetBackground != null && mBottomSheetBackground.getVisibility() == VISIBLE;
+        final float left = hasBottomSheet ? mBottomSheetBackground.getLeft() : 0f;
+        final float top = hasBottomSheet ? mBottomSheetBackground.getTop() : 0f;
+        final float right = hasBottomSheet ? mBottomSheetBackground.getRight() : getWidth();
+        final float bottom = hasBottomSheet ? mBottomSheetBackground.getBottom() : getHeight();
+        final float panelW = right - left;
+        final float panelH = bottom - top;
+        if (panelW <= 0f || panelH <= 0f) {
+            return;
+        }
+
+        final int bmpW = mDrawerBorderBitmap.getWidth();
+        final int bmpH = mDrawerBorderBitmap.getHeight();
+        final float scale = Math.min(panelW / bmpW, panelH / bmpH);
+        final int midX = bmpW / 2;
+        final int midY = bmpH / 2;
+        final int bowLeft = Math.round(bmpW * 0.409f);
+        final int bowRight = Math.round(bmpW * 0.590f);
+
+        final int saveCount = canvas.save();
+        if (hasBottomSheet && mBottomSheetCornerRadii != null) {
+            mBorderClipPath.reset();
+            mBorderDstRect.set(left, top, right, bottom);
+            mBorderClipPath.addRoundRect(mBorderDstRect, mBottomSheetCornerRadii, Direction.CW);
+            canvas.clipPath(mBorderClipPath);
+        }
+
+        // Top corners & top-center ribbon bow at full opacity
+        mDrawerBorderPaint.setAlpha(255);
+
+        // Top-left floral corner
+        mBorderSrcRect.set(0, 0, midX, midY);
+        mBorderDstRect.set(left, top, left + midX * scale, top + midY * scale);
+        canvas.drawBitmap(mDrawerBorderBitmap, mBorderSrcRect, mBorderDstRect, mDrawerBorderPaint);
+
+        // Top-right floral corner
+        final float topRightW = (bmpW - midX) * scale;
+        mBorderSrcRect.set(midX, 0, bmpW, midY);
+        mBorderDstRect.set(right - topRightW, top, right, top + midY * scale);
+        canvas.drawBitmap(mDrawerBorderBitmap, mBorderSrcRect, mBorderDstRect, mDrawerBorderPaint);
+
+        // Top-center ribbon bow replacing the sheet handle bar
+        final int bowSrcLeft = Math.round(bmpW * (468f / 1125f));
+        final int bowSrcTop = Math.round(bmpH * (1856f / 2000f));
+        final int bowSrcRight = Math.round(bmpW * (656f / 1125f));
+        final int bowSrcBottom = Math.round(bmpH * (1913f / 2000f));
+        final float bowDrawW = (bowSrcRight - bowSrcLeft) * scale;
+        final float bowDrawH = (bowSrcBottom - bowSrcTop) * scale;
+        final float centerX = (left + right) / 2f;
+        final View handleView = hasBottomSheet
+                ? mBottomSheetBackground.findViewById(R.id.bottom_sheet_handle)
+                : null;
+        final float bowCenterY = (handleView != null && handleView.getHeight() > 0)
+                ? top + handleView.getTop() + handleView.getHeight() / 2f
+                : top + bowDrawH / 2f + 12f;
+        mBorderSrcRect.set(bowSrcLeft, bowSrcTop, bowSrcRight, bowSrcBottom);
+        mBorderDstRect.set(
+                centerX - bowDrawW / 2f,
+                bowCenterY - bowDrawH / 2f,
+                centerX + bowDrawW / 2f,
+                bowCenterY + bowDrawH / 2f);
+        canvas.drawBitmap(mDrawerBorderBitmap, mBorderSrcRect, mBorderDstRect, mDrawerBorderPaint);
+
+        // Bottom borders at lighter opacity so they don't obscure icons
+        mDrawerBorderPaint.setAlpha(115);
+
+        // Bottom-left floral corner
+        final float bottomH = (bmpH - midY) * scale;
+        mBorderSrcRect.set(0, midY, bowLeft, bmpH);
+        mBorderDstRect.set(left, bottom - bottomH, left + bowLeft * scale, bottom);
+        canvas.drawBitmap(mDrawerBorderBitmap, mBorderSrcRect, mBorderDstRect, mDrawerBorderPaint);
+
+        // Bottom-right floral corner
+        final float bottomRightW = (bmpW - bowRight) * scale;
+        mBorderSrcRect.set(bowRight, midY, bmpW, bmpH);
+        mBorderDstRect.set(right - bottomRightW, bottom - bottomH, right, bottom);
+        canvas.drawBitmap(mDrawerBorderBitmap, mBorderSrcRect, mBorderDstRect, mDrawerBorderPaint);
+
+        canvas.restoreToCount(saveCount);
     }
 
     protected void updateSearchResultsVisibility() {

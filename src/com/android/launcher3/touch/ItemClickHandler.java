@@ -49,6 +49,7 @@ import com.android.launcher3.BuildConfig;
 import com.android.launcher3.Flags;
 import com.android.launcher3.InvariantDeviceProfile;
 import com.android.launcher3.Launcher;
+import com.android.launcher3.allapps.ActivityAllAppsContainerView;
 import com.android.launcher3.LauncherSettings;
 import com.android.launcher3.R;
 import com.android.launcher3.apppairs.AppPairIcon;
@@ -112,7 +113,16 @@ public class ItemClickHandler {
         } else if (tag instanceof AppPairInfo) {
             onClickAppPairIcon(v);
         } else if (tag instanceof AppInfo) {
-            startAppShortcutOrInfoActivity(v, (AppInfo) tag, launcher);
+            ActivityAllAppsContainerView<?> appsView = launcher.getAppsView();
+            if (appsView != null && appsView.isShown() && isDescendantOf(v, appsView)) {
+                appsView.rendezvousButterfliesOnView(v, () -> {
+                    if (v.getWindowToken() != null) {
+                        startAppShortcutOrInfoActivity(v, (AppInfo) tag, launcher);
+                    }
+                });
+            } else {
+                startAppShortcutOrInfoActivity(v, (AppInfo) tag, launcher);
+            }
         } else if (tag instanceof LauncherAppWidgetInfo) {
             if (v instanceof PendingAppWidgetHostView) {
                 if (DEBUG) {
@@ -132,6 +142,15 @@ public class ItemClickHandler {
         } else if (tag instanceof ItemClickProxy) {
             ((ItemClickProxy) tag).onItemClicked(v);
         }
+    }
+
+    private static boolean isDescendantOf(View child, View ancestor) {
+        android.view.ViewParent parent = child.getParent();
+        while (parent != null) {
+            if (parent == ancestor) return true;
+            parent = parent.getParent();
+        }
+        return false;
     }
 
     /**

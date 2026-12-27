@@ -23,6 +23,7 @@ import android.content.Intent
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.util.Pair
 import android.view.Display
 import android.view.View
@@ -98,6 +99,7 @@ import kotlinx.coroutines.launch
 class LawnchairLauncher : QuickstepLauncher() {
     private val defaultOverlay by unsafeLazy { OverlayCallbackImpl(this) }
     private val prefs by unsafeLazy { PreferenceManager.getInstance(this) }
+    private var pendingVoiceSearchCallback: ((String) -> Unit)? = null
     private val preferenceManager2 by unsafeLazy { PreferenceManager2.getInstance(this) }
     private val insetsController: WindowInsetsControllerCompat by lazy {
         val window = launcher.window
@@ -554,9 +556,50 @@ class LawnchairLauncher : QuickstepLauncher() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun launchVoiceSearch(onResult: (String) -> Unit): Boolean {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.all_apps_search_bar_hint))
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        if (intent.resolveActivity(packageManager) == null) return false
+        pendingVoiceSearchCallback = onResult
+        return try {
+            startActivityForResult(intent, REQUEST_VOICE_SEARCH)
+            true
+        } catch (_: Exception) {
+            pendingVoiceSearchCallback = null
+            false
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_VOICE_SEARCH) {
+            val callback = pendingVoiceSearchCallback
+            pendingVoiceSearchCallback = null
+            if (resultCode == RESULT_OK) {
+                val spokenText = data
+                    ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull()
+                    ?.trim()
+                if (!spokenText.isNullOrEmpty()) {
+                    callback?.invoke(spokenText)
+                }
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     companion object {
         private const val FLAG_RECREATE = 1 shl 0
         private const val FLAG_RESTART = 1 shl 1
+        private const val REQUEST_VOICE_SEARCH = REQUEST_LAST + 1
 
         var sRestartFlags = 0
 

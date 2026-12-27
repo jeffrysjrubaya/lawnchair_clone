@@ -415,6 +415,7 @@
     <string name="themed_icons_source_title">Themed icon pack</string>
     <string name="what_to_apply_first">What to apply first</string>
     <string name="system_icons">System icons</string>
+    <string name="pastel_icons" translatable="false">Pastel icons</string>
     <string name="force_monochrome_label">Force monochrome</string>
     <string name="force_monochrome_description">Recolor unsupported apps with the current accent color.</string>
     <string name="enforce_themed_icons_title">Enforce themed icons</string>

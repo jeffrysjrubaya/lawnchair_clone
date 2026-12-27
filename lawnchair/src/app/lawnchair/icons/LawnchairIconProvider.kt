@@ -29,6 +29,7 @@ import androidx.core.content.getSystemService
 import app.lawnchair.data.iconoverride.IconOverrideRepository
 import app.lawnchair.icons.iconpack.IconPack
 import app.lawnchair.icons.iconpack.IconPackProvider
+import app.lawnchair.icons.iconpack.PastelIconPack
 import app.lawnchair.icons.picker.IconEntry
 import app.lawnchair.icons.picker.IconType
 import app.lawnchair.preferences.PreferenceManager
@@ -235,8 +236,11 @@ class LawnchairIconProvider @Inject constructor(
         } else {
             ""
         }
+        val iconPackKey = iconPackPref.get().let { pkg ->
+            if (pkg == PastelIconPack.PACKAGE_NAME) "$pkg:v${PastelIconPack.VERSION}" else pkg
+        }
         return "$base|lc:" +
-            "ip=${iconPackPref.get()}," +
+            "ip=$iconPackKey," +
             "tip=${themedIconSourcePref.get()}," +
             "ti=${prefs.themedIcons.get()}," +
             "dti=${prefs.drawerThemedIcons.get()}," +

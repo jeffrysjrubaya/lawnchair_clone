@@ -33,10 +33,14 @@ class IconPackProvider @Inject constructor(
             return null
         }
         return iconPacks.getOrPut(packageName) {
-            try {
-                CustomIconPack(context, packageName)
-            } catch (_: PackageManager.NameNotFoundException) {
-                null
+            if (packageName == PastelIconPack.PACKAGE_NAME) {
+                PastelIconPack(context)
+            } else {
+                try {
+                    CustomIconPack(context, packageName)
+                } catch (_: PackageManager.NameNotFoundException) {
+                    null
+                }
             }
         }
     }

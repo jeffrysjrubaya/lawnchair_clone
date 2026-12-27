@@ -3,9 +3,11 @@ package app.lawnchair.allapps
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.provider.SearchRecentSuggestions
+import android.speech.RecognizerIntent
 import android.text.Selection
 import android.text.SpannableStringBuilder
 import android.text.Spanned.SPAN_POINT_MARK
@@ -29,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
@@ -168,6 +171,10 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                 val shouldShowIcons by prefs2.matchHotseatQsbStyle.asState()
 
                 val supportsLens = searchProvider == Google || searchProvider == PixelSearch
+                val canRecognizeSpeech = remember(context) {
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .resolveActivity(context.packageManager) != null
+                }
                 val voiceIntent = remember(searchProvider, context) {
                     getVoiceIntent(searchProvider, context)
                 }
@@ -180,7 +187,7 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                     themed = themedQsb,
                     shouldShowIcons = shouldShowIcons,
                     queryEmpty = queryEmpty,
-                    showMic = voiceIntent != null,
+                    showMic = canRecognizeSpeech || voiceIntent != null,
                     showLens = lensIntent != null,
                 )
 
@@ -191,8 +198,15 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                 }
 
                 val backgroundAlpha by animateIntAsState(
-                    if (isFocused || !queryEmpty) 0 else 100,
+                    if (isFocused || !queryEmpty) 85 else 45,
                 )
+
+                val strokeColor = remember(context, isFocused, queryEmpty) {
+                    ColorUtils.setAlphaComponent(
+                        Themes.getAttrColor(context, android.R.attr.textColorPrimary),
+                        if (isFocused || !queryEmpty) 140 else 90,
+                    )
+                }
 
                 // Ignore other theme attributes to preserve existing behavior
                 val style = buildQsbStyle(
@@ -201,8 +215,8 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                     backgroundColor = backgroundColor,
                     backgroundAlpha = backgroundAlpha,
                     cornerRadius = 1f,
-                    strokeColor = null,
-                    strokeWidth = 0f,
+                    strokeColor = strokeColor,
+                    strokeWidth = 1.5f,
                 )
 
                 val actions = QsbActions(
@@ -225,7 +239,16 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                     },
                     onEndIconClick = { id ->
                         when (id) {
-                            QsbIconId.MIC -> voiceIntent?.let { context.startActivity(it) }
+                            QsbIconId.MIC -> {
+                                val launched = launcher.launchVoiceSearch { spokenText ->
+                                    input.requestFocus()
+                                    input.setText(spokenText)
+                                    input.setSelection(spokenText.length)
+                                }
+                                if (!launched) {
+                                    voiceIntent?.let { context.startActivity(it) }
+                                }
+                            }
 
                             QsbIconId.LENS -> lensIntent?.let { context.startActivity(it) }
 
@@ -246,6 +269,17 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                             state = state,
                             style = style,
                             actions = actions,
+                            placeholderText = if (!isFocused && queryEmpty) {
+                                "${context.getString(R.string.all_apps_search_bar_hint)}..."
+                            } else {
+                                null
+                            },
+                            innerBorder = true,
+                            decorativeEndIconRes = if (queryEmpty) {
+                                R.drawable.pastel_search_butterfly
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -291,7 +325,6 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
 
                 setBackgroundVisibility(false, 0f)
                 animateHintVisibility(true)
-                animatePadding(initialPaddingLeft / 2, initialPaddingRight / 2)
             } else {
                 setBackgroundVisibility(true, 1f)
                 animateHintVisibility(false)

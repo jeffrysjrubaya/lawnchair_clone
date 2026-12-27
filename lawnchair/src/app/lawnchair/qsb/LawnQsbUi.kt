@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -40,11 +41,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lawnchair.qsb.providers.Google
 import app.lawnchair.qsb.providers.GoogleGo
 import app.lawnchair.qsb.providers.PixelSearch
@@ -268,11 +272,11 @@ fun rememberAllAppsQsbState(
             endIcons = listOf(
                 QsbIconState(
                     id = QsbIconId.MIC,
-                    resId = if (isGoogleProvider) R.drawable.ic_mic_color else R.drawable.ic_mic_flat,
-                    themed = (isGoogleProvider && themed) || !isGoogleProvider,
-                    method = if (isGoogleProvider) ThemingMethod.THEME_BY_LAYER_ID else ThemingMethod.TINT,
+                    resId = if (shouldShowIcons && isGoogleProvider) R.drawable.ic_mic_color else R.drawable.ic_mic_flat,
+                    themed = !shouldShowIcons || (isGoogleProvider && themed) || !isGoogleProvider,
+                    method = if (shouldShowIcons && isGoogleProvider) ThemingMethod.THEME_BY_LAYER_ID else ThemingMethod.TINT,
                     contentDescription = voiceSearchLabel,
-                    visible = shouldShowIcons && showMic && queryEmpty,
+                    visible = showMic && queryEmpty,
                 ),
                 QsbIconState(
                     id = QsbIconId.LENS,
@@ -335,12 +339,16 @@ fun LawnQsbUi(
     style: QsbStyle,
     actions: QsbActions,
     modifier: Modifier = Modifier,
+    placeholderText: String? = null,
+    innerBorder: Boolean = false,
+    @DrawableRes decorativeEndIconRes: Int? = null,
 ) {
     val density = LocalDensity.current
 
     val cornerRadius = with(density) { style.cornerRadiusPx.toDp() }
     val strokeWidth = with(density) { style.strokeWidthPx.toDp() }
     val shape = RoundedCornerShape(cornerRadius)
+    val innerShape = RoundedCornerShape((cornerRadius - 3.dp).coerceAtLeast(0.dp))
 
     val containerModifier = modifier
         .fillMaxWidth()
@@ -360,61 +368,97 @@ fun LawnQsbUi(
             border(strokeWidth, ComposeColor(style.strokeColor), shape)
         }
 
-    Row(
-        modifier = containerModifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .requiredWidth(dimensionResource(R.dimen.qsb_icon_width))
-                .fillMaxHeight()
-                .then(
-                    if (actions.onStartIconClick != null) {
-                        Modifier
-                            .clip(shape)
-                            .qsbClickable(
-                                onClick = actions.onStartIconClick,
-                                shape = shape,
-                            )
-                    } else {
-                        Modifier
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painter = rememberThemedIconPainter(
-                    resId = state.startIcon.resId,
-                    themed = state.startIcon.themed,
-                    method = state.startIcon.method,
-                ),
-                contentDescription = state.startIcon.contentDescription,
-                modifier = Modifier.size(24.dp),
+    Box(modifier = containerModifier) {
+        if (innerBorder && style.strokeWidthPx > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp)
+                    .border(
+                        width = 1.dp,
+                        color = ComposeColor(style.strokeColor).copy(alpha = 0.4f),
+                        shape = innerShape,
+                    ),
             )
         }
 
-        Spacer(Modifier.weight(1f))
-
-        val visibleIcons = state.endIcons.filter { it.visible }
-        AnimatedContent(
-            targetState = visibleIcons,
-            transitionSpec = {
-                fadeIn() togetherWith fadeOut() using SizeTransform(clip = false)
-            },
-            label = "endIcons",
-            contentAlignment = Alignment.CenterEnd,
-        ) { icons ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                icons.forEachIndexed { index, icon ->
-                    val isLast = index == icons.lastIndex
-                    QsbIcon(
-                        icon = icon,
-                        shape = shape,
-                        onClick = { actions.onEndIconClick(icon.id) },
-                        modifier = Modifier.addIf(isLast) {
-                            offset(x = (-6).dp)
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .requiredWidth(dimensionResource(R.dimen.qsb_icon_width))
+                    .fillMaxHeight()
+                    .then(
+                        if (actions.onStartIconClick != null) {
+                            Modifier
+                                .clip(shape)
+                                .qsbClickable(
+                                    onClick = actions.onStartIconClick,
+                                    shape = shape,
+                                )
+                        } else {
+                            Modifier
                         },
-                    )
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = rememberThemedIconPainter(
+                        resId = state.startIcon.resId,
+                        themed = state.startIcon.themed,
+                        method = state.startIcon.method,
+                    ),
+                    contentDescription = state.startIcon.contentDescription,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+
+            if (placeholderText != null) {
+                Text(
+                    text = placeholderText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+
+            if (decorativeEndIconRes != null) {
+                Image(
+                    painter = painterResource(decorativeEndIconRes),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .padding(end = 2.dp),
+                )
+            }
+
+            val visibleIcons = state.endIcons.filter { it.visible }
+            AnimatedContent(
+                targetState = visibleIcons,
+                transitionSpec = {
+                    fadeIn() togetherWith fadeOut() using SizeTransform(clip = false)
+                },
+                label = "endIcons",
+                contentAlignment = Alignment.CenterEnd,
+            ) { icons ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    icons.forEachIndexed { index, icon ->
+                        val isLast = index == icons.lastIndex
+                        QsbIcon(
+                            icon = icon,
+                            shape = shape,
+                            onClick = { actions.onEndIconClick(icon.id) },
+                            modifier = Modifier.addIf(isLast) {
+                                offset(x = (-6).dp)
+                            },
+                        )
+                    }
                 }
             }
         }
